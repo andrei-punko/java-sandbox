@@ -2,9 +2,11 @@ package by.andd3dfx.capturesound;
 
 import by.andd3dfx.capturesound.audio.CaptureException;
 import by.andd3dfx.capturesound.audio.LoopbackCapture;
+import by.andd3dfx.capturesound.audio.PcmFramer;
 import by.andd3dfx.capturesound.audio.WasapiLoopbackCapture;
 import by.andd3dfx.capturesound.dto.FrequencyInfoContainer;
 import by.andd3dfx.capturesound.fft.FrequencyScanner;
+import by.andd3dfx.capturesound.fft.SpectrumBuckets;
 import org.knowm.xchart.QuickChart;
 import org.knowm.xchart.SwingWrapper;
 import org.knowm.xchart.XYChart;
@@ -13,7 +15,6 @@ import javax.swing.JFrame;
 import javax.swing.WindowConstants;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -43,9 +44,8 @@ public class ShowRealTimeSpectrumAudioLoopbackApp {
             }
         });
 
-        byte tempBuffer[] = new byte[10_000];
-        double[] xData = new double[BUCKETS_AMOUNT];
-        double[] yData = new double[BUCKETS_AMOUNT];
+        PcmFramer framer = new PcmFramer();
+        byte[] tempBuffer = new byte[10_000];
         capture.start();
         try {
             while (capturing.get()) {
@@ -53,28 +53,19 @@ public class ShowRealTimeSpectrumAudioLoopbackApp {
                 if (count <= 0) {
                     continue;
                 }
-                byte[] audioData = Arrays.copyOf(tempBuffer, count);
+                for (short[] frame : framer.accept(tempBuffer, 0, count)) {
+                    FrequencyInfoContainer frequencyInfoContainer =
+                            frequencyScanner.extractFrequencyInfo(frame, capture.getSampleRate());
+                    SpectrumBuckets.Data data = SpectrumBuckets.aggregate(
+                            frequencyInfoContainer.frequencies(),
+                            frequencyInfoContainer.magnitudes(),
+                            BUCKETS_AMOUNT);
 
-                FrequencyInfoContainer frequencyInfoContainer =
-                        frequencyScanner.detectFrequency(audioData, capture.getSampleRate());
-                double[] frequencies = frequencyInfoContainer.frequencies();
-                double[] magnitudes = frequencyInfoContainer.magnitudes();
+                    var maxFrequency = frequencyInfoContainer.maxFrequency();
+                    String title = String.format("%1$.0f Hz", maxFrequency);
 
-                Arrays.fill(xData, 0);
-                Arrays.fill(yData, 0);
-                final int magnitudesPerBucket = magnitudes.length / BUCKETS_AMOUNT;
-                for (int bucket = 0; bucket < BUCKETS_AMOUNT; bucket++) {
-                    xData[bucket] = frequencies[(int) ((bucket + 0.5) * magnitudesPerBucket)];
-
-                    for (int i = 0; i < magnitudesPerBucket; i++) {
-                        yData[bucket] += magnitudes[bucket * magnitudesPerBucket + i];
-                    }
+                    chartContainer.update(data.frequencies(), data.magnitudes(), title);
                 }
-
-                var maxFrequency = frequencyInfoContainer.maxFrequency();
-                String title = String.format("%1$.0f Hz", maxFrequency);
-
-                chartContainer.update(xData, yData, title);
             }
         } finally {
             capture.close();
