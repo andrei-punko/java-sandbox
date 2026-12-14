@@ -233,8 +233,20 @@ final class WasapiCom {
     }
 
     record CaptureBuffer(Pointer data, int frames, int flags) {
+        private static final int AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY = 0x1;
+        private static final int AUDCLNT_BUFFERFLAGS_SILENT = 0x2;
+        private static final int AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR = 0x4;
+
         boolean isSilent() {
-            return (flags & 0x2) != 0; // AUDCLNT_BUFFERFLAGS_SILENT
+            return (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+        }
+
+        boolean hasDataDiscontinuity() {
+            return (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;
+        }
+
+        boolean hasTimestampError() {
+            return (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) != 0;
         }
     }
 }
