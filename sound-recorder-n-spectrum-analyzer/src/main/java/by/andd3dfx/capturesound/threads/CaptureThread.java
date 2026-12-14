@@ -1,10 +1,10 @@
 package by.andd3dfx.capturesound.threads;
 
+import by.andd3dfx.capturesound.util.Quietly;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.TargetDataLine;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 
 @Slf4j
 public class CaptureThread implements Runnable {
@@ -41,27 +41,15 @@ public class CaptureThread implements Runnable {
                 log.error("Error during audio capture", e);
             }
         } finally {
-            try {
-                byteArrayOutputStream.close();
-            } catch (IOException e) {
-                log.warn("Error closing capture output stream", e);
-            }
-            targetDataLine.close();
+            Quietly.close(byteArrayOutputStream);
+            Quietly.close(targetDataLine);
         }
     }
 
     public void stop() {
         stopCapture = true;
-        try {
-            targetDataLine.stop();
-        } catch (RuntimeException e) {
-            log.debug("Error stopping target data line", e);
-        }
-        try {
-            targetDataLine.close();
-        } catch (RuntimeException e) {
-            log.debug("Error closing target data line", e);
-        }
+        Quietly.run("stopping target data line", targetDataLine::stop);
+        Quietly.close(targetDataLine);
         thread.interrupt();
     }
 
