@@ -2,6 +2,7 @@ package by.andd3dfx.capturesound.fft;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.closeTo;
+import static org.hamcrest.Matchers.is;
 
 import by.andd3dfx.capturesound.dto.FrequencyInfoContainer;
 import org.junit.Test;
@@ -26,10 +27,40 @@ public class FrequencyScannerTest {
         FrequencyScanner scanner = new FrequencyScanner();
         FrequencyInfoContainer r = scanner.extractFrequencyInfo(pcm, SAMPLE_RATE);
 
-        double binWidth = (double) SAMPLE_RATE / (25.0 * samples);
+        double binWidth = (double) SAMPLE_RATE / (4.0 * samples);
         double toleranceHz = Math.max(8.0, 4.0 * binWidth);
 
         assertThat(r.maxFrequency(), closeTo(targetHz, toleranceHz));
+    }
+
+    @Test
+    public void longInputIsSplitIntoFixedFramesWithBoundedSpectrumSize() {
+        double targetHz = 440.0;
+        int samples = 3 * FrequencyScanner.DEFAULT_FRAME_SIZE;
+        short[] pcm = sine(samples, SAMPLE_RATE, targetHz, 12_000.0);
+
+        FrequencyScanner scanner = new FrequencyScanner();
+        FrequencyInfoContainer r = scanner.extractFrequencyInfo(pcm, SAMPLE_RATE);
+
+        assertThat(r.maxFrequency(), closeTo(targetHz, 8.0));
+        assertThat(r.magnitudes().length, is(4 * FrequencyScanner.DEFAULT_FRAME_SIZE / 2 + 1));
+    }
+
+    @Test
+    public void byteInputIsDecodedAsLittleEndianMonoPcm16() {
+        double targetHz = 1_000.0;
+        int samples = 8_192;
+        short[] pcm = sine(samples, SAMPLE_RATE, targetHz, 12_000.0);
+        byte[] bytes = new byte[pcm.length * 2];
+        for (int i = 0; i < pcm.length; i++) {
+            bytes[i * 2] = (byte) (pcm[i] & 0xFF);
+            bytes[i * 2 + 1] = (byte) ((pcm[i] >> 8) & 0xFF);
+        }
+
+        FrequencyScanner scanner = new FrequencyScanner();
+        FrequencyInfoContainer r = scanner.detectFrequency(bytes, SAMPLE_RATE);
+
+        assertThat(r.maxFrequency(), closeTo(targetHz, 8.0));
     }
 
     private static short[] sine(int samples, int sampleRate, double freqHz, double amplitude) {
