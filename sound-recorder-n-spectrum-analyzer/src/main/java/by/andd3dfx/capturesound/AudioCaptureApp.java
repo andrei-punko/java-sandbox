@@ -140,15 +140,19 @@ public class AudioCaptureApp extends JFrame {
                 sourceDataLine.start();
 
                 playButton.setEnabled(false);
+                startButton.setEnabled(false);
                 SourceDataLine line = sourceDataLine;
                 AudioInputStream stream = audioInputStream;
-                Runnable onFinish = () -> SwingUtilities.invokeLater(
-                        () -> playButton.setEnabled(hasRecording(recordedAudio.get())));
+                Runnable onFinish = () -> SwingUtilities.invokeLater(() -> {
+                    playButton.setEnabled(hasRecording(recordedAudio.get()));
+                    startButton.setEnabled(true);
+                });
                 new PlayThread(stream, line, onFinish).start();
             } catch (LineUnavailableException | RuntimeException ex) {
                 log.error("Error opening source data line for playback", ex);
                 closePlaybackResources(sourceDataLine, audioInputStream);
                 playButton.setEnabled(hasRecording(recordedAudio.get()));
+                startButton.setEnabled(true);
             }
         });
 
