@@ -47,6 +47,23 @@ public class FrequencyScannerTest {
     }
 
     @Test
+    public void dcOffsetDoesNotDominateSpectrum() {
+        double targetHz = 1_000.0;
+        int samples = 8_192;
+        short[] pcm = new short[samples];
+        for (int i = 0; i < samples; i++) {
+            double v = 15_000.0
+                    + 12_000.0 * Math.sin(2.0 * Math.PI * targetHz * i / SAMPLE_RATE);
+            pcm[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(v)));
+        }
+
+        FrequencyScanner scanner = new FrequencyScanner();
+        FrequencyInfoContainer r = scanner.extractFrequencyInfo(pcm, SAMPLE_RATE);
+
+        assertThat(r.maxFrequency(), closeTo(targetHz, 8.0));
+    }
+
+    @Test
     public void byteInputIsDecodedAsLittleEndianMonoPcm16() {
         double targetHz = 1_000.0;
         int samples = 8_192;

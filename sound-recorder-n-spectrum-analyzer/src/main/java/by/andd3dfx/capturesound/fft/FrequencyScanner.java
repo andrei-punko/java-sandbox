@@ -92,8 +92,15 @@ public class FrequencyScanner {
                                            double[] accumulatedMagnitudes) {
         rebuildHammingWindowIfNeeded(frameLength);
         Arrays.fill(fftBuffer, 0.0);
+        double sum = 0;
         for (int i = 0; i < frameLength; i++) {
-            fftBuffer[i] = samples.get(offset + i) * windowFilter[i];
+            double sample = samples.get(offset + i);
+            fftBuffer[i] = sample;
+            sum += sample;
+        }
+        double mean = sum / frameLength;
+        for (int i = 0; i < frameLength; i++) {
+            fftBuffer[i] = (fftBuffer[i] - mean) * windowFilter[i];
         }
         fft.realForwardFull(fftBuffer);
 
