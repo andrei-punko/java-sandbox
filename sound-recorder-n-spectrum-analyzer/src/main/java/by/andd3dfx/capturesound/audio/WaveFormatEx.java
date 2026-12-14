@@ -66,10 +66,23 @@ public class WaveFormatEx extends Structure {
         return Short.toUnsignedInt(wFormatTag);
     }
 
-    public int effectiveBitsPerSample() {
-        if (Short.toUnsignedInt(wFormatTag) == WAVE_FORMAT_EXTENSIBLE && cbSize >= 22) {
-            return Short.toUnsignedInt(getPointer().getShort(VALID_BITS_OFFSET));
-        }
+    /**
+     * Sample container size in bits ({@code wBitsPerSample}).
+     */
+    public int containerBitsPerSample() {
         return Short.toUnsignedInt(wBitsPerSample);
+    }
+
+    /**
+     * Number of valid data bits per sample. For {@code WAVE_FORMAT_EXTENSIBLE} this is
+     * {@code wValidBitsPerSample}; when it is zero or absent, the container size is used.
+     */
+    public int effectiveBitsPerSample() {
+        int containerBits = containerBitsPerSample();
+        if (Short.toUnsignedInt(wFormatTag) == WAVE_FORMAT_EXTENSIBLE && cbSize >= 22) {
+            int validBits = Short.toUnsignedInt(getPointer().getShort(VALID_BITS_OFFSET));
+            return validBits > 0 ? validBits : containerBits;
+        }
+        return containerBits;
     }
 }
