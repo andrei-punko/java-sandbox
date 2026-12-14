@@ -4,21 +4,27 @@ import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.TargetDataLine;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 
 @Slf4j
 public class CaptureThread implements Runnable {
 
+    private static final int BUFFER_SIZE = 10_000;
+
     private final ByteArrayOutputStream byteArrayOutputStream;
     private final TargetDataLine targetDataLine;
-    private byte tempBuffer[] = new byte[10000];
-    private boolean stopCapture = false;
+    private final byte[] tempBuffer = new byte[BUFFER_SIZE];
+    private final Thread thread;
+    private volatile boolean stopCapture = false;
 
     public CaptureThread(TargetDataLine targetDataLine) {
         this.byteArrayOutputStream = new ByteArrayOutputStream();
         this.targetDataLine = targetDataLine;
+        this.thread = new Thread(this, "audio-capture");
+    }
 
-        Thread th = new Thread(this);
-        th.start();
+    public void start() {
+        thread.start();
     }
 
     @Override
@@ -30,17 +36,41 @@ public class CaptureThread implements Runnable {
                     byteArrayOutputStream.write(tempBuffer, 0, count);
                 }
             }
-
-            byteArrayOutputStream.close();
-            targetDataLine.close();         // Was not present in source code
         } catch (Exception e) {
-            log.error("Error during audio capture", e);
-            System.exit(0);
+            if (!stopCapture) {
+                log.error("Error during audio capture", e);
+            }
+        } finally {
+            try {
+                byteArrayOutputStream.close();
+            } catch (IOException e) {
+                log.warn("Error closing capture output stream", e);
+            }
+            targetDataLine.close();
         }
     }
 
-    public void setStopCapture(boolean stopCapture) {
-        this.stopCapture = stopCapture;
+    public void stop() {
+        stopCapture = true;
+        try {
+            targetDataLine.stop();
+        } catch (RuntimeException e) {
+            log.debug("Error stopping target data line", e);
+        }
+        try {
+            targetDataLine.close();
+        } catch (RuntimeException e) {
+            log.debug("Error closing target data line", e);
+        }
+        thread.interrupt();
+    }
+
+    public void join(long timeoutMs) throws InterruptedException {
+        thread.join(timeoutMs);
+    }
+
+    public boolean isAlive() {
+        return thread.isAlive();
     }
 
     public ByteArrayOutputStream getByteArrayOutputStream() {
