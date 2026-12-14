@@ -4,21 +4,27 @@ import by.andd3dfx.capturesound.util.Quietly;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.TargetDataLine;
-import java.io.ByteArrayOutputStream;
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 @Slf4j
 public class CaptureThread implements Runnable {
 
     private static final int BUFFER_SIZE = 10_000;
 
-    private final ByteArrayOutputStream byteArrayOutputStream;
+    private final Path outputFile;
+    private final OutputStream outputStream;
     private final TargetDataLine targetDataLine;
     private final byte[] tempBuffer = new byte[BUFFER_SIZE];
     private final Thread thread;
     private volatile boolean stopCapture = false;
 
-    public CaptureThread(TargetDataLine targetDataLine) {
-        this.byteArrayOutputStream = new ByteArrayOutputStream();
+    public CaptureThread(TargetDataLine targetDataLine, Path outputFile) throws IOException {
+        this.outputFile = outputFile;
+        this.outputStream = new BufferedOutputStream(Files.newOutputStream(outputFile));
         this.targetDataLine = targetDataLine;
         this.thread = new Thread(this, "audio-capture");
     }
@@ -33,7 +39,7 @@ public class CaptureThread implements Runnable {
             while (!stopCapture) {
                 int count = targetDataLine.read(tempBuffer, 0, tempBuffer.length);
                 if (count > 0) {
-                    byteArrayOutputStream.write(tempBuffer, 0, count);
+                    outputStream.write(tempBuffer, 0, count);
                 }
             }
         } catch (Exception e) {
@@ -41,7 +47,7 @@ public class CaptureThread implements Runnable {
                 log.error("Error during audio capture", e);
             }
         } finally {
-            Quietly.close(byteArrayOutputStream);
+            Quietly.close(outputStream);
             Quietly.close(targetDataLine);
         }
     }
@@ -61,7 +67,7 @@ public class CaptureThread implements Runnable {
         return thread.isAlive();
     }
 
-    public ByteArrayOutputStream getByteArrayOutputStream() {
-        return byteArrayOutputStream;
+    public Path getOutputFile() {
+        return outputFile;
     }
 }
