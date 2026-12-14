@@ -40,7 +40,6 @@ public class ShowRealTimeSpectrumAudioLoopbackApp {
             @Override
             public void windowClosing(WindowEvent e) {
                 capturing.set(false);
-                capture.stop();
             }
         });
 
