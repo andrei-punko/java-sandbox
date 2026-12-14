@@ -12,6 +12,7 @@ import org.knowm.xchart.SwingWrapper;
 import org.knowm.xchart.XYChart;
 
 import javax.swing.JFrame;
+import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -88,9 +89,13 @@ public class ShowRealTimeSpectrumAudioLoopbackApp {
         }
 
         public void update(double[] xData, double[] yData, String title) {
-            chart.updateXYSeries(SERIES_NAME, xData, yData, null);
-            chart.setTitle(title);
-            chartSwingWrapper.repaintChart();
+            double[] xSnapshot = xData.clone();
+            double[] ySnapshot = yData.clone();
+            SwingUtilities.invokeLater(() -> {
+                chart.updateXYSeries(SERIES_NAME, xSnapshot, ySnapshot, null);
+                chart.setTitle(title);
+                chartSwingWrapper.repaintChart();
+            });
         }
     }
 }
