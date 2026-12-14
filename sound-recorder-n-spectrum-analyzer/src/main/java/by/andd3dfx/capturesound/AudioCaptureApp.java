@@ -1,6 +1,6 @@
 package by.andd3dfx.capturesound;
 
-import by.andd3dfx.capturesound.fft.FrequencyScanner;
+import by.andd3dfx.capturesound.fft.AudioFileFrequencyAnalyzer;
 import by.andd3dfx.capturesound.threads.CaptureThread;
 import by.andd3dfx.capturesound.threads.PlayThread;
 import by.andd3dfx.capturesound.util.Quietly;
@@ -17,7 +17,10 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.ByteArrayInputStream;
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -42,7 +45,7 @@ public class AudioCaptureApp extends JFrame {
     }
 
     public AudioCaptureApp() {
-        FrequencyScanner frequencyScanner = new FrequencyScanner();
+        AudioFileFrequencyAnalyzer frequencyAnalyzer = new AudioFileFrequencyAnalyzer();
 
         setSize(400, 80);
         setLocation(100, 100);
@@ -62,7 +65,7 @@ public class AudioCaptureApp extends JFrame {
         playButton.setEnabled(false);
 
         final AtomicReference<CaptureThread> captureThread = new AtomicReference<>();
-        final AtomicReference<byte[]> recordedAudio = new AtomicReference<>();
+        final AtomicReference<Path> recordedFile = new AtomicReference<>();
 
         startButton.addActionListener(e -> {
             startButton.setEnabled(false);
@@ -72,23 +75,25 @@ public class AudioCaptureApp extends JFrame {
             AudioFormat audioFormat = buildAudioFormat();
             DataLine.Info dataLineInfo = new DataLine.Info(TargetDataLine.class, audioFormat);
             TargetDataLine targetDataLine = null;
+            Path newFile = null;
             try {
+                newFile = Files.createTempFile("sound-recorder-", ".pcm");
+                newFile.toFile().deleteOnExit();
                 targetDataLine = (TargetDataLine) AudioSystem.getLine(dataLineInfo);
                 targetDataLine.open(audioFormat);
                 targetDataLine.start();
 
-                CaptureThread capture = new CaptureThread(targetDataLine);
+                CaptureThread capture = new CaptureThread(targetDataLine, newFile);
                 capture.start();
                 captureThread.set(capture);
                 stopButton.setEnabled(true);
-            } catch (LineUnavailableException | RuntimeException ex) {
+            } catch (IOException | LineUnavailableException | RuntimeException ex) {
                 log.error("Error opening target data line for recording", ex);
-                if (targetDataLine != null) {
-                    targetDataLine.close();
-                }
+                Quietly.close(targetDataLine);
                 captureThread.set(null);
+                deleteQuietly(newFile);
                 startButton.setEnabled(true);
-                playButton.setEnabled(hasRecording(recordedAudio.get()));
+                playButton.setEnabled(hasRecording(recordedFile.get()));
             }
         });
 
@@ -97,7 +102,7 @@ public class AudioCaptureApp extends JFrame {
             CaptureThread capture = captureThread.getAndSet(null);
             if (capture == null) {
                 startButton.setEnabled(true);
-                playButton.setEnabled(hasRecording(recordedAudio.get()));
+                playButton.setEnabled(hasRecording(recordedFile.get()));
                 return;
             }
 
@@ -111,46 +116,39 @@ public class AudioCaptureApp extends JFrame {
                 log.warn("Capture thread did not stop within timeout");
             }
 
-            byte[] audioData = capture.getByteArrayOutputStream().toByteArray();
-            recordedAudio.set(audioData);
+            Path newFile = capture.getOutputFile();
+            Path previousFile = recordedFile.getAndSet(newFile);
+            if (previousFile != null && !previousFile.equals(newFile)) {
+                deleteQuietly(previousFile);
+            }
             startButton.setEnabled(true);
-            playButton.setEnabled(audioData.length > 0);
+            playButton.setEnabled(hasRecording(newFile));
         });
 
         playButton.addActionListener(e -> {
-            byte[] audioData = recordedAudio.get();
-            if (!hasRecording(audioData)) {
+            Path audioFile = recordedFile.get();
+            if (!hasRecording(audioFile)) {
                 playButton.setEnabled(false);
                 return;
             }
 
             AudioFormat audioFormat = buildAudioFormat();
             int sampleRate = (int) audioFormat.getSampleRate();
-            SwingWorker<Double, Void> frequencyWorker = new SwingWorker<>() {
-                @Override
-                protected Double doInBackground() {
-                    return frequencyScanner.detectFrequency(audioData, sampleRate).maxFrequency();
-                }
-
-                @Override
-                protected void done() {
-                    try {
-                        log.info("Freq={}", get());
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    } catch (ExecutionException ex) {
-                        log.error("Error detecting dominant frequency", ex.getCause());
-                    }
-                }
-            };
-            frequencyWorker.execute();
+            long frameLength;
+            try {
+                frameLength = Files.size(audioFile) / audioFormat.getFrameSize();
+            } catch (IOException ex) {
+                log.error("Error reading recorded audio file", ex);
+                playButton.setEnabled(false);
+                return;
+            }
 
             SourceDataLine sourceDataLine = null;
             AudioInputStream audioInputStream = null;
             try {
                 audioInputStream = new AudioInputStream(
-                        new ByteArrayInputStream(audioData), audioFormat,
-                        audioData.length / audioFormat.getFrameSize());
+                        new BufferedInputStream(Files.newInputStream(audioFile)),
+                        audioFormat, frameLength);
                 DataLine.Info dataLineInfo = new DataLine.Info(SourceDataLine.class, audioFormat);
                 sourceDataLine = (SourceDataLine) AudioSystem.getLine(dataLineInfo);
                 sourceDataLine.open(audioFormat);
@@ -161,14 +159,15 @@ public class AudioCaptureApp extends JFrame {
                 SourceDataLine line = sourceDataLine;
                 AudioInputStream stream = audioInputStream;
                 Runnable onFinish = () -> SwingUtilities.invokeLater(() -> {
-                    playButton.setEnabled(hasRecording(recordedAudio.get()));
+                    playButton.setEnabled(hasRecording(recordedFile.get()));
                     startButton.setEnabled(true);
                 });
                 new PlayThread(stream, line, onFinish).start();
-            } catch (LineUnavailableException | RuntimeException ex) {
+                createFrequencyWorker(frequencyAnalyzer, audioFile, sampleRate).execute();
+            } catch (IOException | LineUnavailableException | RuntimeException ex) {
                 log.error("Error opening source data line for playback", ex);
                 closePlaybackResources(sourceDataLine, audioInputStream);
-                playButton.setEnabled(hasRecording(recordedAudio.get()));
+                playButton.setEnabled(hasRecording(recordedFile.get()));
                 startButton.setEnabled(true);
             }
         });
@@ -189,13 +188,52 @@ public class AudioCaptureApp extends JFrame {
         return new Insets(40, 20, 10, 20);
     }
 
-    private static boolean hasRecording(byte[] audioData) {
-        return audioData != null && audioData.length > 0;
+    private static boolean hasRecording(Path audioFile) {
+        if (audioFile == null) {
+            return false;
+        }
+        try {
+            return Files.isRegularFile(audioFile) && Files.size(audioFile) > 0;
+        } catch (IOException ex) {
+            return false;
+        }
+    }
+
+    private static void deleteQuietly(Path file) {
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ex) {
+            log.debug("Error deleting recorded audio file {}", file, ex);
+        }
     }
 
     private static void closePlaybackResources(SourceDataLine sourceDataLine, AudioInputStream audioInputStream) {
         Quietly.close(sourceDataLine);
         Quietly.close(audioInputStream);
+    }
+
+    private static SwingWorker<Double, Void> createFrequencyWorker(
+            AudioFileFrequencyAnalyzer frequencyAnalyzer, Path audioFile, int sampleRate) {
+        return new SwingWorker<>() {
+            @Override
+            protected Double doInBackground() throws Exception {
+                return frequencyAnalyzer.detectDominantFrequency(audioFile, sampleRate);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    log.info("Freq={}", get());
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    log.error("Error detecting dominant frequency", ex.getCause());
+                }
+            }
+        };
     }
 
     private AudioFormat buildAudioFormat() {
