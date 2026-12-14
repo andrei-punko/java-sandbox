@@ -38,7 +38,7 @@ public class ShowRealTimeSpectrumApp {
 
         ChartContainer chartContainer = new ChartContainer();
         JFrame chartFrame = chartContainer.show();
-        chartFrame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+        chartFrame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 
         AtomicBoolean capturing = new AtomicBoolean(true);
         chartFrame.addWindowListener(new WindowAdapter() {
