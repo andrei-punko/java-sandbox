@@ -14,8 +14,11 @@ import javax.sound.sampled.SourceDataLine;
 import javax.sound.sampled.TargetDataLine;
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.ByteArrayInputStream;
-import java.io.InputStream;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * <pre>
@@ -57,57 +60,105 @@ public class AudioCaptureApp extends JFrame {
         stopButton.setEnabled(false);
         playButton.setEnabled(false);
 
-        final CaptureThread[] captureThread = {null};
+        final AtomicReference<CaptureThread> captureThread = new AtomicReference<>();
+        final AtomicReference<byte[]> recordedAudio = new AtomicReference<>();
+
         startButton.addActionListener(e -> {
             startButton.setEnabled(false);
-            stopButton.setEnabled(true);
+            stopButton.setEnabled(false);
             playButton.setEnabled(false);
 
             AudioFormat audioFormat = buildAudioFormat();
             DataLine.Info dataLineInfo = new DataLine.Info(TargetDataLine.class, audioFormat);
+            TargetDataLine targetDataLine = null;
             try {
-                TargetDataLine targetDataLine = (TargetDataLine) AudioSystem.getLine(dataLineInfo);
+                targetDataLine = (TargetDataLine) AudioSystem.getLine(dataLineInfo);
                 targetDataLine.open(audioFormat);
                 targetDataLine.start();
 
-                captureThread[0] = new CaptureThread(targetDataLine);
-
-            } catch (LineUnavailableException lue) {
-                log.error("Error opening target data line for recording", lue);
+                CaptureThread capture = new CaptureThread(targetDataLine);
+                capture.start();
+                captureThread.set(capture);
+                stopButton.setEnabled(true);
+            } catch (LineUnavailableException | RuntimeException ex) {
+                log.error("Error opening target data line for recording", ex);
+                if (targetDataLine != null) {
+                    targetDataLine.close();
+                }
+                captureThread.set(null);
+                startButton.setEnabled(true);
+                playButton.setEnabled(hasRecording(recordedAudio.get()));
             }
         });
 
         stopButton.addActionListener(e -> {
-            startButton.setEnabled(true);
             stopButton.setEnabled(false);
-            playButton.setEnabled(true);
+            CaptureThread capture = captureThread.getAndSet(null);
+            if (capture == null) {
+                startButton.setEnabled(true);
+                playButton.setEnabled(hasRecording(recordedAudio.get()));
+                return;
+            }
 
-            captureThread[0].setStopCapture(true);
+            capture.stop();
+            try {
+                capture.join(2_000);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            if (capture.isAlive()) {
+                log.warn("Capture thread did not stop within timeout");
+            }
 
+            byte[] audioData = capture.getByteArrayOutputStream().toByteArray();
+            recordedAudio.set(audioData);
+            startButton.setEnabled(true);
+            playButton.setEnabled(audioData.length > 0);
         });
 
         playButton.addActionListener(e -> {
-            byte audioData[] = captureThread[0].getByteArrayOutputStream().toByteArray();
-            InputStream byteArrayInputStream = new ByteArrayInputStream(audioData);
+            byte[] audioData = recordedAudio.get();
+            if (!hasRecording(audioData)) {
+                playButton.setEnabled(false);
+                return;
+            }
+
             AudioFormat audioFormat = buildAudioFormat();
-
-
             double frequency = frequencyScanner.detectFrequency(audioData, (int) audioFormat.getSampleRate())
                     .maxFrequency();
             log.info("Freq={}", frequency);
 
-            AudioInputStream audioInputStream = new AudioInputStream(
-                    byteArrayInputStream, audioFormat, audioData.length / audioFormat.getFrameSize());
-
-            DataLine.Info dataLineInfo = new DataLine.Info(SourceDataLine.class, audioFormat);
-            try (var sourceDataLine = (SourceDataLine) AudioSystem.getLine(dataLineInfo)) {
+            SourceDataLine sourceDataLine = null;
+            AudioInputStream audioInputStream = null;
+            try {
+                audioInputStream = new AudioInputStream(
+                        new ByteArrayInputStream(audioData), audioFormat,
+                        audioData.length / audioFormat.getFrameSize());
+                DataLine.Info dataLineInfo = new DataLine.Info(SourceDataLine.class, audioFormat);
+                sourceDataLine = (SourceDataLine) AudioSystem.getLine(dataLineInfo);
                 sourceDataLine.open(audioFormat);
                 sourceDataLine.start();
 
-                new PlayThread(audioInputStream, sourceDataLine);
+                playButton.setEnabled(false);
+                SourceDataLine line = sourceDataLine;
+                AudioInputStream stream = audioInputStream;
+                Runnable onFinish = () -> SwingUtilities.invokeLater(
+                        () -> playButton.setEnabled(hasRecording(recordedAudio.get())));
+                new PlayThread(stream, line, onFinish).start();
+            } catch (LineUnavailableException | RuntimeException ex) {
+                log.error("Error opening source data line for playback", ex);
+                closePlaybackResources(sourceDataLine, audioInputStream);
+                playButton.setEnabled(hasRecording(recordedAudio.get()));
+            }
+        });
 
-            } catch (LineUnavailableException lue) {
-                log.error("Error opening target data line for recording", lue);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                CaptureThread capture = captureThread.getAndSet(null);
+                if (capture != null) {
+                    capture.stop();
+                }
             }
         });
     }
@@ -115,6 +166,27 @@ public class AudioCaptureApp extends JFrame {
     @Override
     public Insets getInsets() {
         return new Insets(40, 20, 10, 20);
+    }
+
+    private static boolean hasRecording(byte[] audioData) {
+        return audioData != null && audioData.length > 0;
+    }
+
+    private static void closePlaybackResources(SourceDataLine sourceDataLine, AudioInputStream audioInputStream) {
+        if (sourceDataLine != null) {
+            try {
+                sourceDataLine.close();
+            } catch (RuntimeException e) {
+                log.debug("Error closing source data line", e);
+            }
+        }
+        if (audioInputStream != null) {
+            try {
+                audioInputStream.close();
+            } catch (IOException e) {
+                log.debug("Error closing audio input stream", e);
+            }
+        }
     }
 
     private AudioFormat buildAudioFormat() {
