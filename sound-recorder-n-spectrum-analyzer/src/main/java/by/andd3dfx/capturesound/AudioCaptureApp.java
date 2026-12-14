@@ -3,6 +3,7 @@ package by.andd3dfx.capturesound;
 import by.andd3dfx.capturesound.fft.FrequencyScanner;
 import by.andd3dfx.capturesound.threads.CaptureThread;
 import by.andd3dfx.capturesound.threads.PlayThread;
+import by.andd3dfx.capturesound.util.Quietly;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.AudioFormat;
@@ -17,7 +18,6 @@ import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -173,20 +173,8 @@ public class AudioCaptureApp extends JFrame {
     }
 
     private static void closePlaybackResources(SourceDataLine sourceDataLine, AudioInputStream audioInputStream) {
-        if (sourceDataLine != null) {
-            try {
-                sourceDataLine.close();
-            } catch (RuntimeException e) {
-                log.debug("Error closing source data line", e);
-            }
-        }
-        if (audioInputStream != null) {
-            try {
-                audioInputStream.close();
-            } catch (IOException e) {
-                log.debug("Error closing audio input stream", e);
-            }
-        }
+        Quietly.close(sourceDataLine);
+        Quietly.close(audioInputStream);
     }
 
     private AudioFormat buildAudioFormat() {
