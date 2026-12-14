@@ -51,8 +51,8 @@ public class ShowRealTimeSpectrumApp {
 
         PcmFramer framer = new PcmFramer();
         byte[] tempBuffer = new byte[10_000];
-        targetDataLine.start();
         try {
+            targetDataLine.start();
             while (capturing.get()) {
                 int count = targetDataLine.read(tempBuffer, 0, tempBuffer.length);
                 if (count <= 0) {

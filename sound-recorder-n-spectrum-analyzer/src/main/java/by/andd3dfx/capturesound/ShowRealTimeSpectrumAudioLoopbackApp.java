@@ -45,8 +45,8 @@ public class ShowRealTimeSpectrumAudioLoopbackApp {
 
         PcmFramer framer = new PcmFramer();
         byte[] tempBuffer = new byte[10_000];
-        capture.start();
         try {
+            capture.start();
             while (capturing.get()) {
                 int count = capture.read(tempBuffer, 0, tempBuffer.length);
                 if (count <= 0) {
