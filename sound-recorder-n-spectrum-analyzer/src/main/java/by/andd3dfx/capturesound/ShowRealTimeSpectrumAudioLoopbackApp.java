@@ -78,7 +78,7 @@ public class ShowRealTimeSpectrumAudioLoopbackApp {
         private final String SERIES_NAME = "M(f)";
 
         public ChartContainer() {
-            chart = QuickChart.getChart("XChart Real-time Demo", "frequency", "magnitude",
+            chart = QuickChart.getChart("XChart Real-time Demo", "frequency", "magnitude, dB",
                     SERIES_NAME, new double[]{1}, new double[]{1});
             chart.getStyler().setXAxisLogarithmic(true);
         }
