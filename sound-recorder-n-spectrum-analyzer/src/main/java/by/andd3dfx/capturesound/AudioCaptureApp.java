@@ -18,6 +18,7 @@ import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.ByteArrayInputStream;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -124,9 +125,25 @@ public class AudioCaptureApp extends JFrame {
             }
 
             AudioFormat audioFormat = buildAudioFormat();
-            double frequency = frequencyScanner.detectFrequency(audioData, (int) audioFormat.getSampleRate())
-                    .maxFrequency();
-            log.info("Freq={}", frequency);
+            int sampleRate = (int) audioFormat.getSampleRate();
+            SwingWorker<Double, Void> frequencyWorker = new SwingWorker<>() {
+                @Override
+                protected Double doInBackground() {
+                    return frequencyScanner.detectFrequency(audioData, sampleRate).maxFrequency();
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        log.info("Freq={}", get());
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    } catch (ExecutionException ex) {
+                        log.error("Error detecting dominant frequency", ex.getCause());
+                    }
+                }
+            };
+            frequencyWorker.execute();
 
             SourceDataLine sourceDataLine = null;
             AudioInputStream audioInputStream = null;
